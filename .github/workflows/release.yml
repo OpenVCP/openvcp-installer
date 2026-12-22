@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: 1.89.0
+          
+      - name: Cache Cargo registry
+        uses: actions/cache@v3
+        with:
+          path: ~/.cargo/registry
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          
+      - name: Build release
+        run: |
+          cd openvcp-installer
+          make build
+          cargo build --release -p openvcp-installer-gui
+          
+      - name: Upload binary
+        uses: actions/upload-release-asset@v1
+        with:
+          repo-name: OpenVCP/openvcp-installer
+          tag: ${{ github.ref_name }}
+          file: openvcp-installer/target/release/openvcp-installer-gui
+          asset-name: openvcp-installer-gui-${{ github.ref_name }}.tar.gz
+          overwrite: true
+          
+      - name: Generate checksums
+        run: |
+          cd openvcp-installer
+          sha256sum target/release/openvcp-installer-gui > checksums.txt

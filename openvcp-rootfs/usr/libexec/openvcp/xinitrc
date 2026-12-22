@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+openbox --config-file /etc/openvcp/openbox/rc.xml >/run/openvcp-openbox.log 2>&1 &
+exec /usr/bin/ovsh-installer-gui
