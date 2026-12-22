@@ -1,0 +1,336 @@
+// Shared design system for OpenVCP Installer (Slint)
+
+export global Theme {
+    out property <color> bg: #152630;
+    out property <color> surface: #1B2F3A;
+    out property <color> border: #35515E;
+    out property <color> primary: #4AAED9;
+    out property <color> accent: #05C5ED;
+    out property <color> text: #DBE8EF;
+    out property <color> text-secondary: #97B1BF;
+    out property <color> ok: #62DFBD;
+    out property <color> warn: #F5CB80;
+    out property <color> notice-bg: #162A35;
+    out property <color> input-bg: #142631;
+    out property <color> input-border: #46616D;
+    out property <color> progress-bg: #10212A;
+
+    out property <length> font-title: 27px;
+    out property <length> font-panel: 22px;
+    out property <length> font-body: 15px;
+    out property <length> font-small: 13px;
+    out property <length> font-tiny: 12px;
+    out property <string> font-family: "DejaVu Sans Mono";
+}
+
+export component Notice inherits Rectangle {
+    in property <string> text;
+    background: Theme.notice-bg;
+    border-width: 0;
+    min-height: 40px;
+    HorizontalLayout {
+        padding: 0;
+        Rectangle {
+            width: 3px;
+            background: Theme.primary;
+        }
+        HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-top: 16px;
+            padding-bottom: 16px;
+            Text {
+                text: root.text;
+                color: Theme.text;
+                font-size: Theme.font-body;
+                font-family: Theme.font-family;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component PrimaryButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+    min-width: 120px;
+    min-height: 38px;
+    background: touch.has-hover ? #6AC3E6 : Theme.primary;
+    border-width: 1px;
+    border-color: Theme.primary;
+    opacity: enabled ? 1.0 : 0.5;
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        Text {
+            text: root.label;
+            color: #152630;
+            font-size: Theme.font-body;
+            font-family: Theme.font-family;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component SecondaryButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+    min-width: 120px;
+    min-height: 38px;
+    background: transparent;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.primary : Theme.input-border;
+    opacity: enabled ? 1.0 : 0.5;
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        Text {
+            text: root.label;
+            color: touch.has-hover ? #FFFFFF : Theme.text;
+            font-size: Theme.font-body;
+            font-family: Theme.font-family;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component TextField inherits Rectangle {
+    in property <string> label;
+    in-out property <string> value;
+    in property <bool> password: false;
+    in property <string> placeholder: "";
+    callback edited(string);
+    HorizontalLayout {
+        spacing: 12px;
+        Rectangle {
+            width: 200px;
+            min-height: 39px;
+            Text {
+                text: root.label;
+                color: Theme.text;
+                font-size: Theme.font-small;
+                font-family: Theme.font-family;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        if root.password: Rectangle {
+            horizontal-stretch: 1;
+            min-height: 39px;
+            background: Theme.input-bg;
+            border-width: 1px;
+            border-color: input-pass.has-focus ? Theme.primary : Theme.input-border;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-top: 7px;
+                padding-bottom: 7px;
+                input-pass := TextInput {
+                    input-type: InputType.password;
+                    color: Theme.text;
+                    font-size: Theme.font-body;
+                    font-family: Theme.font-family;
+                    single-line: true;
+                    vertical-alignment: center;
+                    text <=> root.value;
+                    edited => { root.edited(self.text); }
+                }
+            }
+        }
+        if !root.password: Rectangle {
+            horizontal-stretch: 1;
+            min-height: 39px;
+            background: Theme.input-bg;
+            border-width: 1px;
+            border-color: input-text.has-focus ? Theme.primary : Theme.input-border;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-top: 7px;
+                padding-bottom: 7px;
+                input-text := TextInput {
+                    input-type: InputType.text;
+                    color: Theme.text;
+                    font-size: Theme.font-body;
+                    font-family: Theme.font-family;
+                    single-line: true;
+                    vertical-alignment: center;
+                    text <=> root.value;
+                    edited => { root.edited(self.text); }
+                }
+            }
+        }
+    }
+}
+
+export component SelectField inherits Rectangle {
+    in property <string> label;
+    in-out property <string> value;
+    in property <[string]> options;
+    callback selected(string);
+    property <bool> open: false;
+
+    HorizontalLayout {
+        spacing: 12px;
+        Rectangle {
+            width: 200px;
+            min-height: 39px;
+            Text {
+                text: root.label;
+                color: Theme.text;
+                font-size: Theme.font-small;
+                font-family: Theme.font-family;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        box := Rectangle {
+            horizontal-stretch: 1;
+            min-height: 39px;
+            background: Theme.input-bg;
+            border-width: 1px;
+            border-color: root.open || touch.has-hover ? Theme.primary : Theme.input-border;
+            touch := TouchArea {
+                clicked => { root.open = !root.open; }
+            }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-top: 7px;
+                padding-bottom: 7px;
+                Text {
+                    text: root.value;
+                    color: Theme.text;
+                    font-size: Theme.font-body;
+                    font-family: Theme.font-family;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: root.open ? "▲" : "▼";
+                    color: Theme.text-secondary;
+                    font-size: 12px;
+                    font-family: Theme.font-family;
+                    vertical-alignment: center;
+                }
+            }
+            if root.open: popup := Rectangle {
+                y: parent.height;
+                x: 0;
+                width: parent.width;
+                z: 100;
+                background: Theme.input-bg;
+                border-width: 1px;
+                border-color: Theme.primary;
+                VerticalLayout {
+                    for opt[idx] in root.options: Rectangle {
+                        height: 36px;
+                        background: row.has-hover ? Theme.primary : (opt == root.value ? Theme.surface : Theme.input-bg);
+                        row := TouchArea {
+                            clicked => {
+                                root.value = opt;
+                                root.selected(opt);
+                                root.open = false;
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            Text {
+                                text: opt;
+                                color: row.has-hover ? #152630 : Theme.text;
+                                font-size: Theme.font-body;
+                                font-family: Theme.font-family;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component CheckRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> status: "[ OK ]";
+    min-height: 32px;
+    VerticalLayout {
+        HorizontalLayout {
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 8px;
+            Text {
+                width: 62px;
+                text: root.status;
+                color: Theme.ok;
+                font-size: 14px;
+                font-family: Theme.font-family;
+            }
+            Text {
+                text: root.label;
+                color: Theme.text;
+                font-size: 14px;
+                font-family: Theme.font-family;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.value;
+                color: Theme.text-secondary;
+                font-size: 14px;
+                font-family: Theme.font-family;
+                horizontal-alignment: right;
+            }
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+    }
+}
+
+export component KeyValueRow inherits Rectangle {
+    in property <string> key;
+    in property <string> value;
+    min-height: 30px;
+    VerticalLayout {
+        HorizontalLayout {
+            padding-top: 9px;
+            padding-bottom: 9px;
+            Text {
+                width: 37%;
+                text: root.key;
+                color: Theme.text-secondary;
+                font-size: 14px;
+                font-family: Theme.font-family;
+            }
+            Text {
+                text: root.value;
+                color: Theme.text;
+                font-size: 14px;
+                font-family: Theme.font-family;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+    }
+}

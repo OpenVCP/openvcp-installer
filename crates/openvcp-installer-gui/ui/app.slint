@@ -1,0 +1,551 @@
+import { Theme, Notice, PrimaryButton, SecondaryButton, TextField, SelectField, CheckRow, KeyValueRow } from "theme.slint";
+
+export struct StepDef {
+    name: string,
+}
+
+export component AppWindow inherits Window {
+    title: "OpenVCP OS Installer";
+    background: Theme.bg;
+    preferred-width: 1250px;
+    preferred-height: 760px;
+    min-width: 980px;
+    min-height: 680px;
+    default-font-family: Theme.font-family;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> step: -1;
+    in-out property <int> selected-boot: 0;
+    in-out property <bool> safe-mode: false;
+    in-out property <string> boot-info: "";
+    in-out property <string> error-message: "";
+    in-out property <int> progress: 0;
+    in-out property <bool> show-logs: false;
+
+    // Wizard data (persistent in memory)
+    in-out property <string> accept-terms: "No";
+    in-out property <string> target-disk: "/dev/vda  |  64 GiB  |  Virtual disk";
+    in-out property <string> filesystem: "ext4";
+    in-out property <string> country: "Brazil";
+    in-out property <string> timezone: "America/Sao_Paulo";
+    in-out property <string> keyboard: "Portuguese (ABNT2)";
+    in-out property <string> admin-user: "admin";
+    in-out property <string> admin-pass: "";
+    in-out property <string> admin-pass-confirm: "";
+    in-out property <string> nic: "eth0";
+    in-out property <string> hostname: "openvcp-01";
+    in-out property <string> address-mode: "Static";
+    in-out property <string> ip-cidr: "10.124.10.90/24";
+    in-out property <string> gateway: "10.124.10.1";
+    in-out property <string> dns: "1.1.1.1";
+    in-out property <string> role: "Standalone";
+    in-out property <string> cluster-name: "openvcp-cluster";
+    in-out property <string> join-endpoint: "";
+    in-out property <string> join-token: "";
+    in-out property <string> confirm-install: "No";
+
+    in property <[string]> step-names: [
+        "Welcome", "License", "Hardware", "Storage", "Regional",
+        "Administrator", "Network", "Deployment", "Cluster Configuration", "Review", "Installation Progress", "Completed"
+    ];
+    in property <[string]> boot-options: [
+        "Install OpenVCP OS",
+        "Install OpenVCP OS | Safe Mode",
+        "Hardware Diagnostics",
+        "Rescue and Recovery",
+        "Boot from Local Disk"
+    ];
+    in property <[string]> task-names: [
+        "Checking installation media",
+        "Preparing target disk (simulation)",
+        "Deploying OpenVCP OS (simulation)",
+        "Configuring network (simulation)",
+        "Configuring ovsh and node services (simulation)",
+        "Validating installation (simulation)"
+    ];
+
+    callback request-next();
+    callback request-back();
+    callback request-cancel();
+    callback request-boot(int);
+    callback request-finish();
+    callback request-toggle-logs();
+
+    property <string> footer-keys: root.step < 0
+        ? "↑ ↓ Select   |   Enter Boot   |   Esc Return"
+        : (root.step == 10 ? "F2 Logs   |   Esc Cancel" : (root.step == 11 ? "Enter/F10 Finish" : "Tab Focus   |   F10 Next   |   Esc Back"));
+    property <string> panel-title: root.step == 0 ? "Welcome"
+        : root.step == 1 ? "License"
+        : root.step == 2 ? "Hardware"
+        : root.step == 3 ? "Storage"
+        : root.step == 4 ? "Regional"
+        : root.step == 5 ? "Administrator"
+        : root.step == 6 ? "Network"
+        : root.step == 7 ? "Deployment"
+        : root.step == 8 ? "Cluster Configuration"
+        : root.step == 9 ? "Review"
+        : root.step == 10 ? "Installation Progress"
+        : root.step == 11 ? "Completed"
+        : "";
+    property <string> panel-desc: root.step == 0 ? "Welcome to the OpenVCP OS installation wizard."
+        : root.step == 1 ? "Review the demonstration terms."
+        : root.step == 2 ? "Simulated inventory — no real hardware detection."
+        : root.step == 3 ? "Select a target disk and filesystem."
+        : root.step == 4 ? "Configure regional settings for this node."
+        : root.step == 5 ? "Create fictional administrator credentials for this preview."
+        : root.step == 6 ? "Configure the management interface for this OpenVCP node."
+        : root.step == 7 ? "Choose how this node will participate in the platform."
+        : root.step == 8 ? "Configure cluster membership for this node."
+        : root.step == 9 ? "Verify your configuration before the simulation starts."
+        : root.step == 10 ? "Simulating the installation workflow. No disk writes."
+        : root.step == 11 ? "All simulated tasks completed. No changes were made to your computer."
+        : "";
+
+    key-handler := FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(event) => {
+            if (root.step < 0) {
+                if (event.text == Key.UpArrow) { root.selected-boot = Math.mod(root.selected-boot + 4, 5); return accept; }
+                if (event.text == Key.DownArrow) { root.selected-boot = Math.mod(root.selected-boot + 1, 5); return accept; }
+                if (event.text == Key.Return) { root.request-boot(root.selected-boot); return accept; }
+                if (event.text == Key.Escape) { root.boot-info = ""; return accept; }
+            } else {
+                if (event.text == Key.F10 && root.step < 10) { root.request-next(); return accept; }
+                if (event.text == Key.Escape) { root.request-back(); return accept; }
+                if (event.text == Key.F2 && root.step >= 10) { root.request-toggle-logs(); return accept; }
+                if ((event.text == Key.Return || event.text == Key.F10) && root.step == 11) { root.request-finish(); return accept; }
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding-left: 55px;
+            padding-right: 55px;
+            padding-top: 28px;
+            padding-bottom: 28px;
+            spacing: 0;
+
+            // Header
+            Rectangle {
+                min-height: 108px;
+                VerticalLayout {
+                    HorizontalLayout {
+                        spacing: 20px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: start;
+                            Text {
+                                text: "OpenVCP OS";
+                                color: Theme.text;
+                                font-size: Theme.font-title;
+                                font-weight: 600;
+                                font-family: Theme.font-family;
+                            }
+                            Rectangle { height: 7px; }
+                            Text {
+                                text: "Open Virtual Compute Platform";
+                                color: Theme.text-secondary;
+                                font-size: Theme.font-body;
+                                font-family: Theme.font-family;
+                            }
+                            Rectangle { height: 9px; }
+                            Text {
+                                text: "INSTALLER PREVIEW · NO DISK WRITES";
+                                color: Theme.primary;
+                                font-size: 11px;
+                                font-family: Theme.font-family;
+                            }
+                        }
+                        if root.step < 0: Image {
+                            source: @image-url("../assets/logo_openvcp.png");
+                            width: 136px;
+                            height: 90px;
+                            image-fit: contain;
+                        }
+                        if root.step >= 0: Rectangle { width: 136px; height: 90px; }
+                    }
+                    Rectangle { height: 20px; }
+                    Rectangle { height: 1px; background: root.step < 0 ? Theme.border : transparent; }
+                }
+            }
+
+            Rectangle { height: 20px; }
+
+            // Main content
+            Rectangle {
+                vertical-stretch: 1;
+                min-height: 445px;
+
+                // Boot screen
+                if root.step < 0: HorizontalLayout {
+                    spacing: 30px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 3;
+                        alignment: center;
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        for opt[idx] in root.boot-options: Rectangle {
+                            height: 52px;
+                            background: idx == root.selected-boot ? Theme.primary : (boot-touch.has-hover ? Theme.primary : transparent);
+                            boot-touch := TouchArea {
+                                clicked => { root.request-boot(idx); }
+                                mouse-cursor: pointer;
+                            }
+                            HorizontalLayout {
+                                padding-left: 27px;
+                                padding-right: 27px;
+                                Text {
+                                    text: opt;
+                                    color: (idx == root.selected-boot || boot-touch.has-hover) ? Theme.bg : Theme.text;
+                                    font-size: 17px;
+                                    font-family: Theme.font-family;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                        if root.boot-info != "": Rectangle { height: 16px; }
+                        if root.boot-info != "": Notice { text: root.boot-info; }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 2;
+                        min-width: 220px;
+                        Image {
+                            source: @image-url("../assets/logo_openvcp.png");
+                            width: 85%;
+                            height: 75%;
+                            image-fit: contain;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+                }
+
+                // Wizard screen
+                if root.step >= 0: HorizontalLayout {
+                    spacing: 0;
+                    // Sidebar
+                    Rectangle {
+                        width: 239px;
+                        HorizontalLayout {
+                            VerticalLayout {
+                                width: 223px;
+                                padding-right: 16px;
+                                for name[idx] in root.step-names: Rectangle {
+                                    height: 42px;
+                                    background: idx == root.step ? Theme.primary : transparent;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 9px;
+                                        Text {
+                                            width: 24px;
+                                            text: idx < root.step ? "✓" : (idx < 9 ? "0" + (idx + 1) : "" + (idx + 1));
+                                            color: idx == root.step ? Theme.bg : (idx < root.step ? #53D7B8 : Theme.text-secondary);
+                                            font-size: 13px;
+                                            font-family: Theme.font-family;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: name;
+                                            color: idx == root.step ? Theme.bg : (idx < root.step ? Theme.text : Theme.text-secondary);
+                                            font-size: 13px;
+                                            font-weight: idx == root.step ? 700 : 400;
+                                            font-family: Theme.font-family;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                            Rectangle { width: 1px; background: Theme.border; }
+                        }
+                    }
+
+                    Rectangle { width: 30px; }
+
+                    // Panel
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        VerticalLayout {
+                            padding: 26px;
+                            spacing: 0;
+                            // content area
+                            VerticalLayout {
+                                vertical-stretch: 1;
+                                spacing: 0;
+                                Text {
+                                    text: root.panel-title;
+                                    color: Theme.text;
+                                    font-size: Theme.font-panel;
+                                    font-weight: 600;
+                                    font-family: Theme.font-family;
+                                }
+                                Rectangle { height: 9px; }
+                                Text {
+                                    text: root.panel-desc;
+                                    color: Theme.text-secondary;
+                                    font-size: 14px;
+                                    font-family: Theme.font-family;
+                                    wrap: word-wrap;
+                                }
+                                Rectangle { height: 25px; }
+                                Rectangle {
+                                    vertical-stretch: 1;
+                                    // STEP 0 Welcome
+                                    if root.step == 0: VerticalLayout {
+                                        alignment: start;
+                                        spacing: 10px;
+                                        Notice { text: "Boot mode: " + (root.safe-mode ? "Safe Mode" : "Standard") + "\nPrepare your virtualization node using the steps on the left."; }
+                                        Text {
+                                            text: "This demonstration uses fictional hardware and credentials. It will not modify your machine.";
+                                            color: Theme.text-secondary;
+                                            font-size: 14px;
+                                            font-family: Theme.font-family;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                    // STEP 1 License
+                                    if root.step == 1: VerticalLayout {
+                                        alignment: start;
+                                        spacing: 16px;
+                                        Notice { text: "This preview is supplied for interface evaluation. Final product licensing must be supplied by the OpenVCP project. No actual installation is performed."; }
+                                        SelectField {
+                                            label: "Accept demo terms";
+                                            value <=> root.accept-terms;
+                                            options: ["No", "Yes"];
+                                            selected(v) => { root.accept-terms = v; }
+                                        }
+                                    }
+                                    // STEP 2 Hardware
+                                    if root.step == 2: VerticalLayout {
+                                        alignment: start;
+                                        spacing: 0;
+                                        CheckRow { label: "CPU virtualization"; value: "8 vCPU"; }
+                                        CheckRow { label: "System memory"; value: "16 GiB"; }
+                                        CheckRow { label: "Virtual disk"; value: "64 GiB"; }
+                                        CheckRow { label: "Network interface"; value: "eth0"; }
+                                        CheckRow { label: "Installation media"; value: "Simulated"; }
+                                    }
+                                    // STEP 3 Storage
+                                    if root.step == 3: VerticalLayout {
+                                        alignment: start;
+                                        spacing: 0;
+                                        SelectField { label: "Target disk"; value <=> root.target-disk; options: ["/dev/vda  |  64 GiB  |  Virtual disk", "/dev/vdb  |  128 GiB |  Virtual disk"]; selected(v) => { root.target-disk = v; } }
+                                        Rectangle { height: 4px; }
+                                        SelectField { label: "Filesystem"; value <=> root.filesystem; options: ["ext4", "XFS"]; selected(v) => { root.filesystem = v; } }
+                                        Rectangle { height: 16px; }
+                                        Notice { text: "Simulation only. No partitions will be created or erased."; }
+                                    }
+                                    // STEP 4 Regional
+                                    if root.step == 4: VerticalLayout {
+                                        alignment: start;
+                                        spacing: 0;
+                                        SelectField { label: "Country"; value <=> root.country; options: ["Brazil", "United States"]; selected(v) => { root.country = v; } }
+                                        Rectangle { height: 4px; }
+                                        SelectField { label: "Time zone"; value <=> root.timezone; options: ["America/Sao_Paulo", "UTC"]; selected(v) => { root.timezone = v; } }
+                                        Rectangle { height: 4px; }
+                                        SelectField { label: "Keyboard"; value <=> root.keyboard; options: ["Portuguese (ABNT2)", "English (US)"]; selected(v) => { root.keyboard = v; } }
+                                    }
+                                    // STEP 5 Administrator
+                                    if root.step == 5: VerticalLayout {
+                                        alignment: start;
+                                        spacing: 0;
+                                        TextField { label: "Administrator"; value <=> root.admin-user; edited(v) => { root.admin-user = v; } }
+                                        Rectangle { height: 4px; }
+                                        TextField { label: "Demo password"; value <=> root.admin-pass; password: true; edited(v) => { root.admin-pass = v; } }
+                                        Rectangle { height: 4px; }
+                                        TextField { label: "Confirm password"; value <=> root.admin-pass-confirm; password: true; edited(v) => { root.admin-pass-confirm = v; } }
+                                        Rectangle { height: 15px; }
+                                        Text { text: "Use a fictional password of at least 8 characters."; color: Theme.text-secondary; font-size: 13px; font-family: Theme.font-family; wrap: word-wrap; }
+                                    }
+                                    // STEP 6 Network
+                                    if root.step == 6: VerticalLayout {
+                                        alignment: start;
+                                        spacing: 0;
+                                        SelectField { label: "Management interface"; value <=> root.nic; options: ["eth0", "eth1"]; selected(v) => { root.nic = v; } }
+                                        Rectangle { height: 4px; }
+                                        TextField { label: "Node hostname"; value <=> root.hostname; edited(v) => { root.hostname = v; } }
+                                        Rectangle { height: 4px; }
+                                        SelectField { label: "Address mode"; value <=> root.address-mode; options: ["Static", "DHCP"]; selected(v) => { root.address-mode = v; } }
+                                        if root.address-mode == "Static": Rectangle { height: 4px; }
+                                        if root.address-mode == "Static": TextField { label: "IPv4 / CIDR"; value <=> root.ip-cidr; edited(v) => { root.ip-cidr = v; } }
+                                        if root.address-mode == "Static": Rectangle { height: 4px; }
+                                        if root.address-mode == "Static": TextField { label: "Gateway"; value <=> root.gateway; edited(v) => { root.gateway = v; } }
+                                        if root.address-mode == "Static": Rectangle { height: 4px; }
+                                        if root.address-mode == "Static": TextField { label: "DNS server"; value <=> root.dns; edited(v) => { root.dns = v; } }
+                                    }
+                                    // STEP 7 Deployment
+                                    if root.step == 7: VerticalLayout {
+                                        alignment: start;
+                                        spacing: 0;
+                                        SelectField { label: "Deployment"; value <=> root.role; options: ["Standalone", "Create cluster", "Join cluster"]; selected(v) => { root.role = v; } }
+                                        Rectangle { height: 16px; }
+                                        Notice {
+                                            text: root.role == "Standalone" ? "Independent node, managed locally."
+                                                : (root.role == "Create cluster" ? "Initial cluster node; OpenVMP service would be activated."
+                                                : "Enroll in an existing cluster; membership would be validated by OpenVMP.");
+                                        }
+                                    }
+                                    // STEP 8 Cluster Configuration
+                                    if root.step == 8: VerticalLayout {
+                                        alignment: start;
+                                        spacing: 0;
+                                        if root.role == "Standalone": Notice { text: "Standalone mode selected. No cluster configuration is required."; }
+                                        if root.role == "Create cluster": TextField { label: "Cluster name"; value <=> root.cluster-name; edited(v) => { root.cluster-name = v; } }
+                                        if root.role == "Join cluster": TextField { label: "Manager endpoint"; value <=> root.join-endpoint; edited(v) => { root.join-endpoint = v; } }
+                                        if root.role == "Join cluster": Rectangle { height: 4px; }
+                                        if root.role == "Join cluster": TextField { label: "Demo enrollment token"; value <=> root.join-token; password: true; edited(v) => { root.join-token = v; } }
+                                        Rectangle { height: 16px; }
+                                        Notice {
+                                            text: root.role == "Standalone" ? "Continue to review."
+                                                : (root.role == "Create cluster" ? "Initial cluster node; OpenVMP service would be activated."
+                                                : "Enroll in an existing cluster; membership would be validated by OpenVMP.");
+                                        }
+                                    }
+                                    // STEP 9 Review
+                                    if root.step == 9: VerticalLayout {
+                                        alignment: start;
+                                        spacing: 0;
+                                        KeyValueRow { key: "Target disk"; value: root.target-disk; }
+                                        KeyValueRow { key: "Filesystem"; value: root.filesystem; }
+                                        KeyValueRow { key: "Hostname"; value: root.hostname; }
+                                        KeyValueRow { key: "Management"; value: root.address-mode == "DHCP" ? "DHCP" : root.ip-cidr; }
+                                        KeyValueRow { key: "Time zone"; value: root.timezone; }
+                                        KeyValueRow { key: "Deployment"; value: root.role; }
+                                        Rectangle { height: 18px; }
+                                        SelectField { label: "Confirm simulation"; value <=> root.confirm-install; options: ["No", "Yes"]; selected(v) => { root.confirm-install = v; } }
+                                    }
+                                    // STEP 10 Installation Progress
+                                    if root.step == 10: VerticalLayout {
+                                        alignment: start;
+                                        spacing: 8px;
+                                        Rectangle {
+                                            height: 20px;
+                                            background: Theme.progress-bg;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+                                            Rectangle {
+                                                x: 0;
+                                                y: 0;
+                                                height: parent.height;
+                                                width: parent.width * (root.progress / 100);
+                                                background: Theme.primary;
+                                            }
+                                        }
+                                        Text { text: root.progress + "%"; color: Theme.text; font-size: 14px; font-family: Theme.font-family; }
+                                        Rectangle { height: 10px; }
+                                        for task[idx] in root.task-names: HorizontalLayout {
+                                            visible: root.show-logs || root.progress >= idx * 16;
+                                            spacing: 8px;
+                                            padding-top: 4px;
+                                            padding-bottom: 4px;
+                                            Text {
+                                                text: root.progress >= (idx + 1) * 16 ? "[ OK ]" : "[ .. ]";
+                                                color: root.progress >= (idx + 1) * 16 ? Theme.ok : Theme.text-secondary;
+                                                font-size: 14px;
+                                                font-family: Theme.font-family;
+                                            }
+                                            Text {
+                                                text: task;
+                                                color: Theme.text;
+                                                font-size: 14px;
+                                                font-family: Theme.font-family;
+                                            }
+                                        }
+                                    }
+                                    // STEP 11 Completed
+                                    if root.step == 11: VerticalLayout {
+                                        alignment: start;
+                                        spacing: 10px;
+                                        Notice { text: "Installation completed successfully (simulation). No changes were made to your computer."; }
+                                        Rectangle { height: 8px; }
+                                        KeyValueRow { key: "Hostname"; value: root.hostname; }
+                                        KeyValueRow { key: "Deployment"; value: root.role; }
+                                        KeyValueRow { key: "Management"; value: root.address-mode == "DHCP" ? "DHCP" : root.ip-cidr; }
+                                    }
+                                }
+
+                                if root.error-message != "": Rectangle { height: 8px; }
+                                if root.error-message != "": Text {
+                                    text: root.error-message;
+                                    color: Theme.warn;
+                                    font-size: 14px;
+                                    font-family: Theme.font-family;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            // Bottom buttons bar (always visible / responsive bottom)
+                            Rectangle { height: 12px; }
+                            Rectangle { height: 1px; background: Theme.border; }
+                            Rectangle { height: 16px; }
+                            HorizontalLayout {
+                                min-height: 42px;
+                                alignment: stretch;
+                                SecondaryButton {
+                                    label: "Cancel (Esc)";
+                                    clicked => { root.request-cancel(); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                if root.step >= 0 && root.step < 10: SecondaryButton {
+                                    label: "‹ Back";
+                                    clicked => { root.request-back(); }
+                                }
+                                if root.step >= 10: Rectangle { width: 8px; }
+                                if root.step == 10 || root.step == 11: SecondaryButton {
+                                    label: "Logs";
+                                    clicked => { root.request-toggle-logs(); }
+                                }
+                                if root.step >= 0 && root.step < 10: Rectangle { width: 8px; }
+                                if root.step >= 0 && root.step < 10: PrimaryButton {
+                                    label: root.step == 9 ? "Install (demo)" : "Next ›";
+                                    clicked => { root.request-next(); }
+                                }
+                                if root.step == 10: PrimaryButton {
+                                    label: root.progress >= 100 ? "Continue" : "Installing...";
+                                    enabled: root.progress >= 100;
+                                    clicked => { root.request-next(); }
+                                }
+                                if root.step == 11: Rectangle { width: 8px; }
+                                if root.step == 11: PrimaryButton {
+                                    label: "Finish";
+                                    clicked => { root.request-finish(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 10px; }
+            Rectangle { height: 1px; background: Theme.border; }
+            Rectangle { height: 14px; }
+
+            // Footer
+            HorizontalLayout {
+                min-height: 20px;
+                Text {
+                    text: "OpenVCP OS  |  Fictional installer preview";
+                    color: Theme.text-secondary;
+                    font-size: Theme.font-tiny;
+                    font-family: Theme.font-family;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.footer-keys;
+                    color: Theme.text-secondary;
+                    font-size: Theme.font-tiny;
+                    font-family: Theme.font-family;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

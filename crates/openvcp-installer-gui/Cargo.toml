@@ -1,0 +1,21 @@
+[package]
+name = "openvcp-installer-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Graphical installer for OpenVCP OS (Slint, Alpine Linux live environment)"
+
+[dependencies]
+slint = { version = "=1.8.0", default-features = false, features = ["backend-winit-x11", "renderer-software", "compat-1-2"] }
+
+[build-dependencies]
+slint-build = "=1.8.0"
+
+[[bin]]
+name = "openvcp-installer-gui"
+path = "src/main.rs"
+
+[[bin]]
+name = "ovsh-installer-gui"
+path = "src/main.rs"
