@@ -1,7 +1,7 @@
 slint::include_modules!();
 
+use std::process::Command;
 use std::rc::Rc;
-use std::time::Duration;
 
 #[derive(Clone, Debug)]
 struct WizardState {
@@ -45,7 +45,7 @@ impl Default for WizardState {
             progress: 0,
             show_logs: false,
             accept_terms: "No".into(),
-            target_disk: "/dev/vda  |  64 GiB  |  Virtual disk".into(),
+            target_disk: String::new(),
             filesystem: "ext4".into(),
             country: "Brazil".into(),
             timezone: "America/Sao_Paulo".into(),
@@ -56,9 +56,9 @@ impl Default for WizardState {
             nic: "eth0".into(),
             hostname: "openvcp-01".into(),
             address_mode: "Static".into(),
-            ip_cidr: "10.124.10.90/24".into(),
-            gateway: "10.124.10.1".into(),
-            dns: "1.1.1.1".into(),
+            ip_cidr: String::new(),
+            gateway: String::new(),
+            dns: String::new(),
             role: "Standalone".into(),
             cluster_name: "openvcp-cluster".into(),
             join_endpoint: String::new(),
@@ -133,19 +133,37 @@ fn valid_cidr(s: &str) -> bool {
     mask_ok && octets.len() == 4 && octets.iter().all(|o| o.parse::<u8>().is_ok())
 }
 
+fn detected_disks() -> Vec<slint::SharedString> {
+    let output = match Command::new("lsblk")
+        .args(["--nodeps", "--noheadings", "--output", "PATH,SIZE,TYPE"])
+        .output()
+    {
+        Ok(output) if output.status.success() => output,
+        _ => return vec!["No detected disk available".into()],
+    };
+    let mut disks = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let columns: Vec<_> = line.split_whitespace().collect();
+        if columns.len() >= 3 && columns[2] == "disk" && columns[0].starts_with("/dev/") {
+            disks.push(format!("{}  |  {}", columns[0], columns[1]).into());
+        }
+    }
+    if disks.is_empty() {
+        disks.push("No detected disk available".into());
+    }
+    disks
+}
+
 fn validate(state: &WizardState) -> Result<(), String> {
     match state.step {
         1 if state.accept_terms != "Yes" => {
-            Err("Accept the demonstration terms to continue.".into())
+            Err("Accept the OpenVCP OS license to continue.".into())
         }
         5 if state.admin_user.trim().is_empty()
             || state.admin_pass.len() < 8
             || state.admin_pass != state.admin_pass_confirm =>
         {
-            Err(
-                "Enter a fictional password of at least 8 characters and matching confirmation."
-                    .into(),
-            )
+            Err("Enter a password of at least 8 characters and matching confirmation.".into())
         }
         6 if state.hostname.trim().is_empty()
             || (state.address_mode == "Static" && !valid_cidr(&state.ip_cidr)) =>
@@ -158,20 +176,32 @@ fn validate(state: &WizardState) -> Result<(), String> {
         {
             Err("Complete the cluster fields.".into())
         }
-        9 if state.confirm_install != "Yes" => Err("Confirm the simulation first.".into()),
+        9 if state.confirm_install != "Yes" => Err("Confirm the selected target disk.".into()),
+        9 => {
+            Err("The persistent installation backend is not connected. No disk was changed.".into())
+        }
         _ => Ok(()),
     }
 }
 
 fn main() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
+    let disks = detected_disks();
+    ui.set_disk_options(slint::ModelRc::new(slint::VecModel::from(disks.clone())));
     let state = Rc::new(std::cell::RefCell::new(WizardState::default()));
+    if let Some(first_disk) = disks.first() {
+        state.borrow_mut().target_disk = first_disk.to_string();
+    }
     if let Ok(v) = std::env::var("OPENVCP_INSTALLER_START_STEP") {
         if let Ok(step) = v.parse::<i32>() {
             let mut s = state.borrow_mut();
             s.step = step.clamp(-1, 9);
-            if s.step >= 0 { s.boot_info.clear(); }
-            if s.step == 9 { s.progress = 0; }
+            if s.step >= 0 {
+                s.boot_info.clear();
+            }
+            if s.step == 9 {
+                s.progress = 0;
+            }
         }
     }
     state.borrow().sync_to_ui(&ui);
@@ -192,9 +222,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 s.boot_info.clear();
             } else {
                 s.boot_info = match idx {
-                    2 => "Hardware diagnostics: simulated checks only.",
-                    3 => "Recovery: no shell operations in this demo.",
-                    4 => "Local disk boot: not executed by this demo.",
+                    2 => "Hardware diagnostics are not available from this installer build.",
+                    3 => "Recovery tools are not available from this installer build.",
+                    4 => "Local disk boot is handled by the firmware menu.",
                     _ => "",
                 }
                 .to_string();
@@ -221,13 +251,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
                 Ok(()) => {
                     s.error.clear();
-                    if s.step < 11 {
+                    if s.step < 9 {
                         s.step += 1;
-                        if s.step == 10 {
-                            s.progress = 0;
-                            s.show_logs = false;
-                            start_progress_timer(ui_weak.clone(), state.clone());
-                        }
                     }
                     s.sync_to_ui(&ui);
                 }
@@ -299,7 +324,7 @@ fn main() -> Result<(), slint::PlatformError> {
             s.progress = 0;
             s.step = -1;
             s.selected_boot = 0;
-            s.boot_info = "Simulation completed. No changes were made.".into();
+            s.boot_info = "Installer closed. No disk changes were made.".into();
             s.error.clear();
             s.show_logs = false;
             s.sync_to_ui(&ui);
@@ -309,29 +334,25 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.run()
 }
 
-fn start_progress_timer(ui_weak: slint::Weak<AppWindow>, state: Rc<std::cell::RefCell<WizardState>>) {
-    let timer = slint::Timer::default();
-    timer.start(
-        slint::TimerMode::Repeated,
-        Duration::from_millis(140),
-        move || {
-            let Some(ui) = ui_weak.upgrade() else { return; };
-            let mut s = state.borrow_mut();
-            if s.step != 10 { return; }
-            if s.progress < 100 {
-                s.progress = (s.progress + 2).min(100);
-                let p = s.progress;
-                let show_logs = s.show_logs;
-                if p >= 100 { s.step = 11; }
-                drop(s);
-                ui.set_progress(p);
-                ui.set_show_logs(show_logs);
-                if p >= 100 {
-                    let s = state.borrow();
-                    s.sync_to_ui(&ui);
-                }
-            }
-        },
-    );
-    std::mem::forget(timer);
+#[cfg(test)]
+mod tests {
+    use super::{valid_cidr, validate, WizardState};
+
+    #[test]
+    fn cidr_validation_rejects_invalid_addresses_and_prefixes() {
+        assert!(valid_cidr("192.0.2.10/24"));
+        assert!(!valid_cidr("192.0.2.300/24"));
+        assert!(!valid_cidr("192.0.2.10/33"));
+        assert!(!valid_cidr("192.0.2.10"));
+    }
+
+    #[test]
+    fn installer_does_not_advance_without_a_persistent_backend() {
+        let mut state = WizardState::default();
+        state.step = 9;
+        state.confirm_install = "Yes".into();
+        let error = validate(&state).expect_err("installation must fail closed");
+        assert!(error.contains("backend is not connected"));
+        assert!(error.contains("No disk was changed"));
+    }
 }
